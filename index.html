@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Heart Particle Animation</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0a0a0f;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+    canvas { display: block; }
+    .controls {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      backdrop-filter: blur(12px);
+      padding: 12px 20px;
+      border-radius: 50px;
+      z-index: 10;
+      white-space: nowrap;
+    }
+    .controls label {
+      color: rgba(255,255,255,0.45);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .controls input[type=range] {
+      -webkit-appearance: none;
+      width: 90px; height: 3px;
+      background: rgba(255,100,130,0.3);
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+    .controls input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: #ff4d6d;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(255,77,109,0.7);
+    }
+    .controls select {
+      background: transparent;
+      border: 1px solid rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.6);
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      outline: none;
+    }
+    .controls select option { background: #1a1a2e; }
+    .title {
+      position: fixed;
+      top: 24px; left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,0.15);
+      font-size: 11px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+<span class="title">Heart Particle</span>
+<canvas id="canvas"></canvas>
+<div class="controls">
+  <label>Particles</label>
+  <input type="range" id="numParticles" min="40" max="500" value="200" />
+  <label>Speed</label>
+  <input type="range" id="speed" min="1" max="10" value="4" />
+  <label>Color</label>
+  <select id="colorMode">
+    <option value="red">Red</option>
+    <option value="pink">Pink</option>
+    <option value="rainbow">Rainbow</option>
+    <option value="gold">Gold</option>
+    <option value="cyan">Cyan</option>
+  </select>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let width, height;
+
+function resize() {
+  width = canvas.width = window.innerWidth;
+  height = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', () => { resize(); initParticles(); });
+
+const settings = { numParticles: 200, speed: 4, colorMode: 'red' };
+
+document.getElementById('numParticles').addEventListener('input', e => {
+  settings.numParticles = parseInt(e.target.value); initParticles();
+});
+document.getElementById('speed').addEventListener('input', e => {
+  settings.speed = parseFloat(e.target.value);
+});
+document.getElementById('colorMode').addEventListener('change', e => {
+  settings.colorMode = e.target.value;
+});
+
+// ── Realistic lub-dub heartbeat (72 BPM) ──────────────────────────────────
+// phase 0..1 = one full beat cycle
+function getHeartbeatScale(phase) {
+  let s = 1.0;
+  // LUB — sharp primary contraction
+  const lubC = 0.12, lubW = 0.09;
+  const dl = (phase - lubC) / lubW;
+  s += 0.14 * Math.exp(-dl * dl * 3.5);
+  // DUB — softer secondary
+  const dubC = 0.30, dubW = 0.065;
+  const dd = (phase - dubC) / dubW;
+  s += 0.065 * Math.exp(-dd * dd * 4.0);
+  return s;
+}
+
+// ── Heart shape ────────────────────────────────────────────────────────────
+let heartPoints = [];
+function generateHeartShape(scale) {
+  heartPoints = [];
+  const cx = width / 2, cy = height / 2;
+  const steps = Math.max(60, settings.numParticles);
+  for (let i = 0; i < steps; i++) {
+    const t = (i / steps) * Math.PI * 2;
+    const x = cx + scale * 16 * Math.pow(Math.sin(t), 3);
+    const y = cy - scale * (13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t));
+    heartPoints.push({ x, y });
+  }
+}
+
+// ── Color ─────────────────────────────────────────────────────────────────
+function getColor(index, total, alpha) {
+  switch (settings.colorMode) {
+    case 'rainbow': return `hsla(${(index/total)*360},90%,65%,${alpha})`;
+    case 'pink':    return `rgba(255,150,180,${alpha})`;
+    case 'gold':    return `rgba(255,210,80,${alpha})`;
+    case 'cyan':    return `rgba(80,220,255,${alpha})`;
+    default:        return `rgba(255,60,90,${alpha})`;
+  }
+}
+
+// ── Particle ───────────────────────────────────────────────────────────────
+class Particle {
+  constructor(index) {
+    this.index = index;
+    this.orbitAngle  = Math.random() * Math.PI * 2;
+    this.orbitRadius = Math.random() * 16 + 4;
+    // each particle gets its own orbit direction (some CW, some CCW)
+    this.orbitDir    = Math.random() < 0.5 ? 1 : -1;
+    this.targetIndex = Math.floor(Math.random() * Math.max(1, heartPoints.length));
+    this.x = width/2 + (Math.random()-0.5)*60;
+    this.y = height/2 + (Math.random()-0.5)*60;
+    this.size  = Math.random() * 2.2 + 0.7;
+    this.alpha = 0;
+    this.trail = [];
+    // how fast this particle drifts along the outline (speed factor)
+    this.driftRate = Math.random() * 0.008 + 0.003;
+    this.driftAccum = 0;
+  }
+
+  update(dt, beatPulse) {
+    if (!heartPoints.length) return;
+    if (this.targetIndex >= heartPoints.length)
+      this.targetIndex = 0;
+
+    const base = heartPoints[this.targetIndex];
+
+    // orbit speed scales with user speed & BPM pulse
+    const orbitSpd = (0.8 + settings.speed * 0.18) * this.orbitDir * dt;
+    this.orbitAngle += orbitSpd;
+
+    // orbit radius breathes with heartbeat
+    const dynR = this.orbitRadius * (1 + (beatPulse - 1) * 0.8);
+
+    const tx = base.x + Math.cos(this.orbitAngle) * dynR;
+    const ty = base.y + Math.sin(this.orbitAngle) * dynR * 0.5;
+
+    const dx = tx - this.x, dy = ty - this.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const spd  = Math.max(1.5, dist * 0.10) * (settings.speed * 0.12 + 0.6);
+    if (dist > 0.5) {
+      this.x += (dx/dist) * Math.min(spd, dist);
+      this.y += (dy/dist) * Math.min(spd, dist);
+    }
+
+    // Drift along heart outline
+    this.driftAccum += this.driftRate * settings.speed * dt * 60;
+    if (this.driftAccum >= 1) {
+      this.targetIndex = (this.targetIndex + Math.floor(this.driftAccum)) % heartPoints.length;
+      this.driftAccum = 0;
+    }
+
+    this.alpha = Math.min(this.alpha + 0.03, 0.92);
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 9) this.trail.shift();
+  }
+
+  draw() {
+    const total = settings.numParticles;
+    // Trail
+    for (let i = 0; i < this.trail.length - 1; i++) {
+      const t = this.trail[i];
+      const a = (i / this.trail.length) * this.alpha * 0.28;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, this.size * 0.5, 0, Math.PI*2);
+      ctx.fillStyle = getColor(this.index, total, a);
+      ctx.fill();
+    }
+    // Core
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI*2);
+    ctx.fillStyle = getColor(this.index, total, this.alpha);
+    ctx.fill();
+    // Glow
+    const g = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size*3.2);
+    g.addColorStop(0, getColor(this.index, total, this.alpha * 0.2));
+    g.addColorStop(1, 'transparent');
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size*3.2, 0, Math.PI*2);
+    ctx.fillStyle = g;
+    ctx.fill();
+  }
+}
+
+let particles = [];
+function initParticles() {
+  particles = [];
+  for (let i = 0; i < settings.numParticles; i++)
+    particles.push(new Particle(i));
+}
+initParticles();
+
+// ── Animate ───────────────────────────────────────────────────────────────
+const BPM = 72;
+let beatTime = 0, lastTimestamp = 0;
+
+function animate(ts) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((ts - lastTimestamp) / 1000, 0.05);
+  lastTimestamp = ts;
+
+  beatTime = (beatTime + dt * (BPM / 60)) % 1;
+  const beatPulse = getHeartbeatScale(beatTime);
+
+  const scale = Math.min(width, height) * 0.022 * beatPulse;
+  generateHeartShape(scale);
+
+  while (particles.length < settings.numParticles) particles.push(new Particle(particles.length));
+  while (particles.length > settings.numParticles) particles.pop();
+
+  ctx.fillStyle = 'rgba(10,10,15,0.18)';
+  ctx.fillRect(0, 0, width, height);
+
+  particles.forEach(p => { p.update(dt, beatPulse); p.draw(); });
+}
+
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>
